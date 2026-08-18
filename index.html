@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>🎨 Голосовой раскрась</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin:0; height:100%; font-family:"Comic Sans MS","Chalkboard SE",sans-serif; background:#e8f5e9; }
+  body { touch-action: none; }
+
+  #startScreen {
+    position: fixed; inset:0; background:rgba(0,0,0,0.6);
+    display:flex; align-items:center; justify-content:center; z-index:10;
+  }
+  #startCard {
+    background:#fff; padding:30px 45px; border-radius:40px; text-align:center;
+    max-width:90%; box-shadow:0 15px 30px rgba(0,0,0,0.3); border:5px solid #81c784;
+  }
+  #startCard h2 { font-size:32px; color:#2e7d32; margin:0 0 10px 0; }
+  #startCard p { font-size:18px; color:#5d4037; margin-bottom:20px; }
+  #startBtn {
+    font-size:28px; padding:12px 40px; border-radius:50px;
+    background:#4caf50; color:#fff; border:none; cursor:pointer;
+    box-shadow:0 6px 0 #2e7d32; font-weight:bold;
+  }
+
+  #game { display:flex; height:100vh; flex-direction:column; align-items:center; justify-content:center; }
+
+  #topBar {
+    background:#fff; padding:8px 25px; border-radius:30px;
+    box-shadow:0 4px 12px rgba(0,0,0,0.2);
+    font-size:24px; font-weight:bold; color:#2e7d32;
+  }
+  #debugText { font-size:14px; color:#777; min-height:20px; }
+
+  .fruit-row { display:flex; gap:40px; margin:20px 0; }
+
+  .fruit-item { text-align:center; }
+
+  .fruit-wrap {
+    width:180px; height:180px;
+    background:#f5f5f5; border-radius:20px;
+    display:flex; align-items:center; justify-content:center;
+    border:3px solid #e0e0e0;
+  }
+  .fruit-wrap .fruit-emoji { font-size:120px; line-height:1; }
+
+  .fruit-name { margin-top:8px; font-size:20px; font-weight:bold; color:#333; }
+
+  .gray-layer {
+    position:fixed; top:0; left:0; width:100%; height:100%;
+    pointer-events:none; opacity:0; z-index:1;
+  }
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <div id="startCard">
+    <h2>🎨 Голосовой раскрась</h2>
+    <p>Назови цвет и раскрась фрукты!</p>
+    <button id="startBtn">Начать ▶</button>
+  </div>
+</div>
+
+<div id="game">
+  <div id="topBar">🎨 Раскрась фрукты</div>
+  <div id="debugText">🎤 准备中...</div>
+
+  <div class="fruit-row">
+    <!-- 苹果 -->
+    <div class="fruit-item">
+      <div class="fruit-wrap">
+        <span class="fruit-emoji" id="appleEmoji">🍎</span>
+      </div>
+      <div class="fruit-name" id="appleProgress">苹果 0%</div>
+    </div>
+
+    <!-- 香蕉：用月牙 Emoji 🍌 绝对像！ -->
+    <div class="fruit-item">
+      <div class="fruit-wrap">
+        <span class="fruit-emoji" id="bananaEmoji">🍌</span>
+      </div>
+      <div class="fruit-name" id="bananaProgress">香蕉 0%</div>
+    </div>
+
+    <!-- 葡萄：用简单绿色圆形串（手绘简单版） -->
+    <div class="fruit-item">
+      <div class="fruit-wrap">
+        <!-- 绿色葡萄 -->
+        <svg width="120" height="120" viewBox="0 0 120 120">
+          <defs>
+            <clipPath id="grapeClip">
+              <circle cx="50" cy="40" r="14"/>
+              <circle cx="70" cy="40" r="14"/>
+              <circle cx="38" cy="63" r="14"/>
+              <circle cx="60" cy="63" r="14"/>
+              <circle cx="82" cy="63" r="14"/>
+              <circle cx="50" cy="86" r="14"/>
+              <circle cx="70" cy="86" r="14"/>
+            </clipPath>
+          </defs>
+          <!-- 灰色层 -->
+          <g clip-path="url(#grapeClip)" id="grapeGray">
+            <circle cx="100" cy="100" r="100" fill="#ddd"/>
+          </g>
+          <!-- 绿色层 -->
+          <g clip-path="url(#grapeClip)" id="grapeColor" style="opacity:0">
+            <circle cx="100" cy="100" r="100" fill="#66bb6a"/>
+          </g>
+          <path d="M60 25 L60 8" stroke="#5d4037" stroke-width="4"/>
+        </svg>
+      </div>
+      <div class="fruit-name" id="grapeProgress">葡萄 0%</div>
+    </div>
+  </div>
+
+  <div id="hint" style="font-size:18px;color:#2e7d32;">喊“红色”“黄色”“绿色”</div>
+</div>
+
+<script>
+(function(){
+  var startScreen=document.getElementById('startScreen');
+  var gameEl=document.getElementById('game');
+  var startBtn=document.getElementById('startBtn');
+  var debugText=document.getElementById('debugText');
+
+  // 数据
+  var maxProgress=10;
+  var fruits=[
+    { name:'苹果', emoji:'🍎', words:['红','虹','洪','宏','鸿','轰','烘','哄'], progress:0, el:document.getElementById('appleEmoji'), progEl:document.getElementById('appleProgress') },
+    { name:'香蕉', emoji:'🍌', words:['黄','皇','煌','晃','谎','蝗','簧','黄'], progress:0, el:document.getElementById('bananaEmoji'), progEl:document.getElementById('bananaProgress') },
+    { name:'葡萄', emoji:null, words:['绿','录','陆','路','露','芦','卢','炉'], progress:0, colorLayer:document.getElementById('grapeColor'), progEl:document.getElementById('grapeProgress') }
+  ];
+
+  var started=false, gameRunning=false, lastTime=0;
+
+  // 音频
+  var audioCtx=null;
+  function initAudio(){
+    if(!audioCtx){
+      var AC=window.AudioContext||window.webkitAudioContext;
+      if(AC) audioCtx=new AC();
+    }
+    if(audioCtx&&audioCtx.state==='suspended') audioCtx.resume();
+  }
+  function tone(f,dur){
+    if(!audioCtx) return;
+    var o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type='sine'; o.frequency.value=f;
+    g.gain.setValueAtTime(0.2,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+dur);
+    o.connect(g);g.connect(audioCtx.destination);
+    o.start();o.stop(audioCtx.currentTime+dur);
+  }
+  function success(){ tone(600,0.1); setTimeout(function(){tone(800,0.1);},80); }
+  function winSound(){ [523,659,784,1046].forEach(function(f,i){ setTimeout(function(){tone(f,0.3);},i*150); }); }
+
+  function speak(t){
+    if('speechSynthesis' in window){
+      window.speechSynthesis.cancel();
+      var u=new SpeechSynthesisUtterance(t);
+      u.lang='zh-CN'; u.rate=0.75; u.pitch=1.1; u.volume=1.0;
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  // 语音识别
+  var rec=null;
+  function match(txt,words){
+    if(!txt) return false;
+    for(var i=0;i<words.length;i++){
+      if(txt.indexOf(words[i])!==-1) return true;
+    }
+    return false;
+  }
+  function canAdd(){ return (Date.now()-lastTime)>400; }
+
+  function addColor(f){
+    if(!canAdd()) return;
+    if(f.progress<maxProgress){
+      f.progress++;
+      lastTime=Date.now();
+      updateFruit(f);
+      success();
+    }
+  }
+
+  function updateFruit(f){
+    if(f.emoji){
+      // 用CSS滤镜模拟灰色：喊一次变彩一点
+      var pct=f.progress/maxProgress;
+      // 简单方法：文字颜色从灰到彩色不好做，改为改变透明度背景
+      // 直接改变文字透明度？这样会越来越清晰
+      f.el.style.opacity= (0.3 + pct*0.7);
+    } else {
+      // 葡萄：绿色层透明度
+      f.colorLayer.style.opacity = f.progress/maxProgress;
+    }
+    f.progEl.textContent = f.name+' '+Math.round(f.progress/maxProgress*100)+'%';
+  }
+
+  // 初始化语音
+  function initSpeech(){
+    var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){ debugText.textContent='语音不可用'; return false; }
+    rec=new SR();
+    rec.lang='zh-CN';
+    rec.continuous=true;
+    rec.interimResults=true;
+    rec.maxAlternatives=1;
+    rec.onresult=function(event){
+      var interim='', final='';
+      for(var i=event.resultIndex;i<event.results.length;++i){
+        var t=event.results[i][0].transcript;
+        if(event.results[i].isFinal) final+=t;
+        else interim+=t;
+      }
+      var text=(final||interim).trim();
+      if(text!==''){
+        debugText.textContent='识别到: '+text;
+        if(gameRunning){
+          if(match(text,fruits[0].words)) addColor(fruits[0]);
+          if(match(text,fruits[1].words)) addColor(fruits[1]);
+          if(match(text,fruits[2].words)) addColor(fruits[2]);
+          checkAll();
+        }
+      }
+    };
+    rec.onend=function(){ if(gameRunning){ try{rec.start()}catch(e){} } };
+    rec.onerror=function(e){ if(e.error!=='aborted'&&gameRunning){ try{rec.start()}catch(e){} } };
+    return true;
+  }
+
+  function startRec(){
+    if(rec){ try{rec.start()}catch(e){} }
+  }
+
+  function checkAll(){
+    var all=true;
+    for(var i=0;i<3;i++){ if(fruits[i].progress<maxProgress){ all=false; break; } }
+    if(all) winGame();
+  }
+
+  function winGame(){
+    gameRunning=false;
+    winSound();
+    speak('真棒！谢谢，再见！');
+    debugText.textContent='🎉 完成！';
+    confetti();
+  }
+
+  // 撒花最简单版
+  function confetti(){
+    var colors=['#ff0','#f00','#0f0','#00f','#f0f','#0ff','#ff9800'];
+    for(var i=0;i<40;i++){
+      (function(){
+        var c=document.createElement('div');
+        c.style.cssText='position:fixed;top:-10px;width:10px;height:10px;z-index:99;pointer-events:none;border-radius:50%;';
+        c.style.left=Math.random()*100+'vw';
+        c.style.background=colors[Math.floor(Math.random()*colors.length)];
+        c.style.animation='fall 3s linear forwards';
+        document.body.appendChild(c);
+        setTimeout(function(){c.remove()},3500);
+      })();
+    }
+    var style=document.createElement('style');
+    style.textContent='@keyframes fall{to{transform:translateY(110vh) rotate(720deg);opacity:0;}}';
+    document.head.appendChild(style);
+  }
+
+  // 开始：先显示画面，再启动语音
+  startBtn.addEventListener('click', function(){
+    if(started) return;
+    started=true;
+    initAudio();
+
+    // 1. 显示游戏
+    startScreen.style.display='none';
+    gameEl.style.display='flex';
+    gameRunning=true;
+
+    // 2. 重置水果
+    for(var i=0;i<3;i++){
+      fruits[i].progress=0;
+      updateFruit(fruits[i]);
+    }
+    debugText.textContent='🎤 请大声喊颜色名';
+
+    // 3. 初始化语音
+    var ok=initSpeech();
+    if(ok){ setTimeout(startRec,300); }
+  });
+})();
+</script>
+</body>
+</html>
